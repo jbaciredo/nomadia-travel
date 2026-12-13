@@ -1,0 +1,8 @@
+{
+  "name": "sdd",
+  "displayName": "SDD",
+  "version": "0.1.0",
+  "description": "Minimal spec-driven development (SDD): spec, plan, apply and verify, plus fix and session management. Stack-agnostic: configured in .claude/sdd-config.md.",
+  "license": "MIT",
+  "keywords": ["sdd", "spec-driven", "tdd", "adr"]
+}

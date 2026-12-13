@@ -1,0 +1,11 @@
+{
+  "name": "sdd",
+  "owner": { "name": "local" },
+  "plugins": [
+    {
+      "name": "sdd",
+      "source": "./",
+      "description": "Minimal spec-driven development (SDD) workflow."
+    }
+  ]
+}
