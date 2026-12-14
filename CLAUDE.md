@@ -30,3 +30,12 @@ Section 9 optionals of the brief are deferred until the mandatory scope works.
 - `npm run build` — production build
 - `npm run typecheck` — `next typegen && tsc --noEmit` (route types such as `LayoutProps` are generated)
 - `npm run lint` — ESLint
+- `npm test` — Vitest, single run (`npm run test:watch` for watch mode)
+
+## Testing
+- Vitest (`vitest.config.mts`). Test files sit next to the code they cover as `*.test.ts(x)`.
+- Default environment is Node; component tests add a `// @vitest-environment jsdom` docblock and use
+  React Testing Library.
+- `server-only` is mocked globally in `vitest.setup.ts`, so server modules can be imported. Mock request-bound
+  dependencies (`@/lib/supabase/server`, `next/headers`) per test; unit tests never hit Supabase or the LLM.
+- Async Server Components are not supported by Vitest: test their logic in plain functions instead.

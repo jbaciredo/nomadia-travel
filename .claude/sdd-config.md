@@ -18,7 +18,7 @@ A command is never invented.
 
 | Module | Path | Test | Typecheck | Lint |
 |--------|------|------|-----------|------|
-| _(pending)_ | | | | |
+| web | `.` | `npm test` | `npm run typecheck` | `npm run lint` |
 
 Example:
 
