@@ -16,6 +16,9 @@ export const metadata: Metadata = { title: "All tickets · Nomadia support desk"
 // A layout's opt-out does not cover its pages: this one loads the tickets on every request.
 export const instant = false;
 
+// Server actions take this page's limit: classifying calls the model for up to 30 s in total, plus database calls.
+export const maxDuration = 60;
+
 export default async function AdminPage({ searchParams }: PageProps<"/admin">) {
   const params = await searchParams;
   await requireProfile("admin");

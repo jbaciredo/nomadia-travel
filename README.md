@@ -5,8 +5,7 @@ and lets owners work them on a kanban board, with an admin view. Built for the F
 
 Stack: Next.js (TypeScript strict) · Supabase (Postgres + Auth) · Vercel AI SDK (Anthropic) · Vercel · Vitest.
 
-> Work in progress: classification, import, the owner board and the admin view are done; the deployment will be
-> documented here when its spec lands.
+**Live demo:** https://nomadia-travel-taupe.vercel.app (sign in with one of the demo credentials below).
 
 ## Demo credentials
 
@@ -98,6 +97,122 @@ a hosted Supabase project.
 | `npm run check:rls` | Integration check of row-level security and ticket triggers against the linked project |
 | `npm run import:emails` | Imports and classifies `docs/emails.json` (idempotent) |
 | `npm run check:import` | Read-only check of the imported tickets against the linked project |
+| `npm run check:bundle` | After `npm run build`: checks that the client build contains no server secret (names or values) |
+
+## Deployment
+
+The app runs on Vercel at https://nomadia-travel-taupe.vercel.app.
+
+- **Git integration:** the Vercel project is connected to this GitHub repository; every push to `main` builds
+  (`next build`) and deploys production. Nothing is deployed by hand.
+- **Same database as development:** production uses the same hosted Supabase project as local development, so the
+  schema, the demo users and the 50 imported and classified emails are already there. Nothing is migrated, seeded or
+  imported at deploy time.
+- **Node.js 24:** pinned with `"engines": { "node": "24.x" }` in `package.json`, which Vercel follows over the
+  dashboard setting, so local and production run the same version.
+- **Region:** `vercel.json` runs functions in `arn1` (Stockholm), next to the Supabase project (`eu-north-1`), since
+  every page makes several database calls.
+- **Function time:** `/admin` sets `maxDuration = 60`. Its server actions (manual ticket and retry) call the model,
+  which can take up to 30 s in total with retries, so the limit is set in code instead of relying on a platform
+  default.
+
+### Environment variables
+
+Set in Vercel under *Project Settings → Environment Variables*, for the Production environment:
+
+| Variable | Required | Where it comes from |
+|----------|----------|---------------------|
+| `NEXT_PUBLIC_SUPABASE_URL` | yes | Supabase → *Project Settings → API* (project URL) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Supabase → *Project Settings → API* (anon / publishable key) |
+| `SUPABASE_SERVICE_ROLE_KEY` | yes | Supabase → *Project Settings → API* (service-role / secret key); server only, mark as sensitive |
+| `ANTHROPIC_API_KEY` | yes | Anthropic Console; server only, mark as sensitive |
+| `CLASSIFIER_MODEL` | no | Default `claude-haiku-5-5` |
+| `CLASSIFIER_MIN_CONFIDENCE` | no | Default `0.8` |
+
+Only the two `NEXT_PUBLIC_*` values reach the browser; `npm run check:bundle` verifies that the other two do not.
+`.env.example` lists the same variables, without values, for local development.
+
+### Supabase Auth
+
+- *Authentication → URL Configuration → Site URL*: `https://nomadia-travel-taupe.vercel.app`.
+- *Authentication → Sign In / Providers → Allow new users to sign up*: off. Only the seeded demo users exist.
+- Sign-in is by email and password, so no redirect URLs are needed.
+
+### If the demo does not load: Supabase pause
+
+The Supabase project is on the free tier, which pauses a project after about a week without activity. While paused,
+sign-in fails. To resume it, open the project in the Supabase dashboard and choose *Restore project*; it is back in a
+few minutes with all its data.
+
+## Main decisions
+
+The decisions behind the project. The sections after this one give the detail, and `sdd/adr/` keeps the formal records.
+
+### The model and how it is asked
+
+- **Claude Haiku 5.5, from Anthropic.** Sorting a short email into one of four boxes is a small task that runs for
+  every email, so the fastest and cheapest Claude model is a sensible start. Anthropic was the provider the author
+  already had access to. The model is a setting (`CLASSIFIER_MODEL`), so trying another one needs no code change.
+- **A fixed shape for the answer.** The model must return a category from the list, a confidence and a short reason.
+  Anything else is rejected and never saved.
+- **The category descriptions come from the database**, so the prompt and the app cannot disagree.
+- **Two teams involved? The one that must act first wins**, which is Nomadia's own rule.
+- **An email is information, not an order.** The text is fenced off in the prompt, and the model can only answer with a
+  category, a number and a sentence: it has no way to change anything else.
+
+### When the model is unsure or fails
+
+- **Below 0.8 confidence the ticket is not assigned.** It shows as "Pending review" and the admin picks the category. 
+- **If the call fails, the ticket is still saved** as "Unclassified", with a retry button. No email is lost.
+
+### Data and security
+
+- **The database enforces who can see and change what** (row-level security), not only the screens. Even a request made
+  outside the app cannot read another owner's tickets.
+- **The database also assigns the owner** from the category. The import, the manual form and the admin's correction all
+  get the same rule, and the category → owner table is the only place it lives.
+- **The model's proposal is never overwritten.** A correction changes the ticket's category and keeps what the model
+  said, so its hit rate can be measured.
+- **Secret keys stay on the server.** The browser never receives the Anthropic key or the Supabase service key.
+- **Additions to the suggested data model:** a classification state (classified, unsure or not classified), the last
+  error, and the email's own id. The state tells "the model was unsure" apart from "the model failed"; the id stops an
+  import from creating the same ticket twice.
+
+### The application
+
+- **The import is a script** (`npm run import:emails`), which the brief allows. It can be run again safely.
+- **Drag and drop uses `@dnd-kit`**, because it works with mouse, touch and keyboard.
+- **Filters are kept in the page address**, so a filtered list survives a reload and can be shared.
+- **The admin's list is loaded whole and filtered on the server.** With about fifty tickets, paging and search would
+  add code without helping anyone.
+- **Tests come before the code.** Unit and component tests run without network or model; a separate check
+  (`npm run check:rls`) verifies the access rules against the real database.
+
+### Choices made where the brief was open
+
+- The brief says a classified ticket is assigned; an unsure answer is treated as not yet classified enough to assign.
+- A category can be changed but not removed, so a routed ticket cannot end up with nobody.
+- Correcting a category moves the ticket to the new owner and keeps its status.
+- A ticket can move from any status to any other: support work goes backwards too.
+- The interface and documents are in English; emails stay in their original language. Dates use Madrid time.
+
+
+### With more time
+
+- Label the 50 emails by hand and compare models and confidence thresholds with real numbers. No comparison has been
+  run, and the model's confidence is its own estimate, not a measured probability.
+- Add the accuracy screen, using the model's proposal against the admin's corrections.
+- Show new tickets and changes without reloading.
+- Add end-to-end browser tests and fix the small issues above.
+- Look again at Jev (TypeSafe), an alternative way to classify through the AI SDK. It was set aside because it gives no
+  reason for its answer, is experimental and is aimed mainly at English.
+
+### How AI assistants were used
+
+Claude Code (Anthropic) was used throughout: to write specs, designs, code, tests and documentation, and to check the
+screens in a browser. The work followed a fixed cycle (spec → plan → build → verify) in which the author made the
+product decisions and approved the direction, and a separate AI reviewer read each change without knowing how it had
+been written. The written trail is in `sdd/`.
 
 ## Data and access
 

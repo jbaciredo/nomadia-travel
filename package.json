@@ -2,6 +2,9 @@
   "name": "nomadia",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -14,6 +17,7 @@
     "check:rls": "tsx --env-file=.env.local scripts/check-rls.ts",
     "import:emails": "tsx --conditions=react-server --env-file=.env.local scripts/import-emails.ts",
     "check:import": "tsx --env-file=.env.local scripts/check-import.ts",
+    "check:bundle": "tsx --env-file=.env.local scripts/check-bundle-secrets.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
