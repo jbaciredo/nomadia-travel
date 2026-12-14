@@ -213,10 +213,20 @@ export type Database = {
     }
     Functions: {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
+      record_classification: {
+        Args: {
+          p_confidence: number
+          p_model_category: string
+          p_reason: string
+          p_state: Database["public"]["Enums"]["classification_state"]
+          p_ticket_id: string
+        }
+        Returns: Database["public"]["Enums"]["classification_state"]
+      }
     }
     Enums: {
       app_role: "admin" | "owner"
-      classification_state: "unclassified" | "classified"
+      classification_state: "unclassified" | "classified" | "low_confidence"
       ticket_event_type: "status_changed" | "category_changed"
       ticket_source: "email" | "manual"
       ticket_status: "new" | "in_progress" | "waiting_customer" | "resolved"
@@ -348,7 +358,7 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["admin", "owner"],
-      classification_state: ["unclassified", "classified"],
+      classification_state: ["unclassified", "classified", "low_confidence"],
       ticket_event_type: ["status_changed", "category_changed"],
       ticket_source: ["email", "manual"],
       ticket_status: ["new", "in_progress", "waiting_customer", "resolved"],

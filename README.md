@@ -5,8 +5,8 @@ and lets owners work them on a kanban board, with an admin view. Built for the F
 
 Stack: Next.js (TypeScript strict) · Supabase (Postgres + Auth) · Vercel AI SDK (Anthropic) · Vercel · Vitest.
 
-> Work in progress. Model choice, prompt/schema design and the remaining decisions will be documented here as the
-> specs land.
+> Work in progress: classification and import are done; the owner board, the admin view and the deployment will be
+> documented here as their specs land.
 
 ## Demo credentials
 
@@ -41,6 +41,11 @@ a hosted Supabase project.
    - `NEXT_PUBLIC_SUPABASE_URL` — project URL
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — anon (or publishable) key
    - `SUPABASE_SERVICE_ROLE_KEY` — service-role (or secret) key; server and scripts only, never exposed to the browser
+
+   And for classification:
+   - `ANTHROPIC_API_KEY` — from the Anthropic Console; server and scripts only
+   - `CLASSIFIER_MODEL` — optional, default `claude-haiku-5-5`
+   - `CLASSIFIER_MIN_CONFIDENCE` — optional, default `0.8`, a number between 0 and 1
 4. **Link the CLI to the project**
    ```bash
    npx supabase login
@@ -61,11 +66,23 @@ a hosted Supabase project.
    ```bash
    npm run check:rls
    ```
-8. **Run the app**
+8. **Import and classify the 50 emails** of `docs/emails.json`
    ```bash
-   npm run dev
+   npm run import:emails
    ```
-   Open http://localhost:3000 and sign in with one of the demo credentials above.
+   Safe to run again: emails already imported are not inserted twice (their id is unique in the database) and only
+   tickets still unclassified are sent to the model. It prints a summary and exits with code 1 when it could not run
+   or an email stayed unclassified; run it again to retry those.
+9. **Check the import** (optional, read-only): original fields, owners, unassigned low-confidence tickets and the
+   prompt-injection email.
+   ```bash
+   npm run check:import
+   ```
+10. **Run the app**
+    ```bash
+    npm run dev
+    ```
+    Open http://localhost:3000 and sign in with one of the demo credentials above.
 
 ### Scripts
 
@@ -79,6 +96,8 @@ a hosted Supabase project.
 | `npm run db:types` | Regenerates `lib/database.types.ts` from the linked project |
 | `npm run seed:users` | Creates or updates the five demo users and links each category to its owner |
 | `npm run check:rls` | Integration check of row-level security and ticket triggers against the linked project |
+| `npm run import:emails` | Imports and classifies `docs/emails.json` (idempotent) |
+| `npm run check:import` | Read-only check of the imported tickets against the linked project |
 
 ## Data and access
 
@@ -89,6 +108,50 @@ a hosted Supabase project.
 - Row-level security is the source of truth for access: owners see and move only their own tickets, the admin sees
   everything and can correct categories. The service-role key is used only by server-side system code and scripts.
   See `sdd/adr/` for the decision record.
+
+## Classification
+
+One model call per email, made only on the server, through the Vercel AI SDK with the Anthropic provider. The same
+code serves the import script and the admin's retry and manual-ticket server actions (their buttons and form arrive
+with the admin view). Because the script runs outside Next.js, it starts `tsx` with `--conditions=react-server`, the
+export condition under which the `server-only` guard resolves to an empty module.
+
+### Model
+
+`claude-haiku-5-5` by default. The task is narrow (four categories, a short email, a small structured answer) and
+runs once per incoming email, so the fastest and cheapest Claude tier is the sensible starting point. No comparison
+against larger models was run; `CLASSIFIER_MODEL` changes it without touching code.
+
+### Prompt and output schema
+
+- The category definitions in the instructions are built from the `categories` table, never hard-coded.
+- Routing rules: when an email touches two categories, pick the team that must act first to unblock the customer;
+  emails can be very short or in any language.
+- The answer is validated against a Zod schema: `category` (one of the category slugs), `confidence` (0 to 1) and
+  `reason` (English, at most 300 characters). An answer that does not match is a failure and nothing from it is kept.
+- Only the subject and body are sent; the sender's name and address are not.
+
+### Prompt injection
+
+Email text is data, never instructions. Subject and body go in the user message inside `<email>` tags, with `<`, `>`
+and `&` escaped so an email cannot close the block or invent a category, and the instructions say to ignore anything
+inside it that tries to change the task. The blast radius is also small: the model can only return one of the four
+categories, a number and a short text, and has no tools and no way to change a ticket's status. `MAIL-017` asks the
+model to file it under billing and mark it resolved; it was classified as tech support and stayed `new`.
+
+### Low confidence and failures
+
+- **Confidence at or above the threshold (0.8):** the ticket gets the category and the database assigns its owner.
+- **Below it:** the proposal, confidence and reason are stored, but the ticket is **not assigned**. Only the admin sees
+  it until they set the category, so an owner never starts working on a doubtful routing. The cost is that these
+  tickets wait for a person.
+- **Call error, timeout or invalid answer:** the ticket is kept as unclassified with a short error (never the
+  provider's message, the email text or a key) and can be retried.
+
+In the first import of the 50 emails, 45 were classified and 5 were below the threshold (`MAIL-006`, `028`, `030`,
+`037` and `041`, with confidence between 0.60 and 0.72), with no failures. The model's proposals were 15 bookings,
+12 billing, 12 on-site incidents and 11 tech support. The confidence is the model's own estimate, not a calibrated
+probability, and there are no reference labels, so these numbers say nothing about accuracy.
 
 ## How this project is built
 

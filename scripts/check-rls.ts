@@ -1,7 +1,7 @@
 /**
  * Integration check of the ticket triggers and row-level security, run against the linked project.
  * Signs in as each demo user and asserts what they can see and change. Uses fixture tickets marked with the CHECK-
- * prefix (external_id CHECK-A, CHECK-B; subject CHECK-… for admin inserts) and a temporary auth user
+ * prefix (external_id CHECK-A to CHECK-E; subject CHECK-… for admin inserts) and a temporary auth user
  * (check-temp@nomadia.example), all deleted at the end. Sign-outs use local scope so other sessions survive.
  *
  * Usage: npm run check:rls   (after db:push and seed:users; reads .env.local)
@@ -71,6 +71,30 @@ async function visibleIds(client: Client, ids: string[]): Promise<string[]> {
   return data.map((row) => row.id).sort();
 }
 
+async function emailTicketCount(client: Client): Promise<number> {
+  const { count, error } = await client.from("tickets").select("id", { count: "exact", head: true });
+  if (error || count === null) throw error ?? new Error("No ticket count");
+  return count;
+}
+
+async function unclassifiedFixture(suffix: string): Promise<string> {
+  const { data, error } = await service
+    .from("tickets")
+    .insert({
+      source: "email",
+      external_id: `${FIXTURE_PREFIX}${suffix}`,
+      from_name: "Check Sender",
+      from_email: "check@agency.example",
+      subject: `Fixture ${suffix}`,
+      body: "Fixture",
+      received_at: new Date().toISOString(),
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  return data.id;
+}
+
 async function cleanup(): Promise<void> {
   const byExternalId = await service.from("tickets").delete().like("external_id", `${FIXTURE_PREFIX}%`);
   const bySubject = await service.from("tickets").delete().like("subject", `${FIXTURE_PREFIX}%`);
@@ -81,7 +105,7 @@ async function cleanup(): Promise<void> {
   if (temp) await service.auth.admin.deleteUser(temp.id);
 }
 
-async function createFixtures(): Promise<{ a: string; b: string }> {
+async function createFixtures(): Promise<{ a: string; b: string; c: string }> {
   const base = { source: "email" as const, from_name: "Check Sender", from_email: "check@agency.example", body: "Fixture" };
   const { data: a, error: aError } = await service
     .from("tickets")
@@ -107,7 +131,25 @@ async function createFixtures(): Promise<{ a: string; b: string }> {
     .select("id")
     .single();
   if (bError) throw bError;
-  return { a: a.id, b: b.id };
+  const { data: c, error: cError } = await service
+    .from("tickets")
+    .insert({ ...base, external_id: `${FIXTURE_PREFIX}C`, subject: "Fixture C", received_at: new Date().toISOString() })
+    .select("id")
+    .single();
+  if (cError) throw cError;
+  const { error: recordError } = await service.rpc("record_classification", recording(c.id, "low_confidence"));
+  if (recordError) throw recordError;
+  return { a: a.id, b: b.id, c: c.id };
+}
+
+function recording(ticketId: string, state: "classified" | "low_confidence") {
+  return {
+    p_ticket_id: ticketId,
+    p_state: state,
+    p_model_category: "billing",
+    p_confidence: 0.4,
+    p_reason: "Fixture recorded as billing",
+  };
 }
 
 async function main(): Promise<void> {
@@ -119,7 +161,13 @@ async function main(): Promise<void> {
     irene: await profileId(EMAILS.irene),
   };
   const [admin, marc, irene] = await Promise.all([signIn(EMAILS.admin), signIn(EMAILS.marc), signIn(EMAILS.irene)]);
-  const { a, b } = await createFixtures();
+  const owners = await Promise.all(
+    demo.users.filter((user) => user.email !== EMAILS.admin).map(async (user) => ({
+      email: user.email,
+      client: await signIn(user.email),
+    })),
+  );
+  const { a, b, c } = await createFixtures();
 
   try {
     // Owner assignment (AC-4)
@@ -132,6 +180,71 @@ async function main(): Promise<void> {
     check("Irene sees neither A nor B", (await visibleIds(irene, [a, b])).length === 0);
     check("Marc sees only A", JSON.stringify(await visibleIds(marc, [a, b])) === JSON.stringify([a]));
     check("admin sees A and B", (await visibleIds(admin, [a, b])).length === 2);
+
+    // Low confidence is never assigned: only the admin sees it
+    const ticketC = await serviceTicket(c);
+    check(
+      "low-confidence C has a model category but no category or owner",
+      ticketC.classification_state === "low_confidence" &&
+        ticketC.model_category_slug === "billing" &&
+        ticketC.category_slug === null &&
+        ticketC.owner_id === null,
+      `state ${ticketC.classification_state}, owner ${ticketC.owner_id}`,
+    );
+    check("admin sees C", (await visibleIds(admin, [c])).length === 1);
+    for (const owner of owners) {
+      check(`${owner.email} does not see C`, (await visibleIds(owner.client, [c])).length === 0);
+    }
+
+    // The admin sees every ticket; owners never see an unassigned one
+    const [adminCount, serviceCount] = [await emailTicketCount(admin), await emailTicketCount(service)];
+    check("admin sees every ticket", adminCount === serviceCount, `${adminCount} of ${serviceCount}`);
+    for (const owner of owners) {
+      const unassigned = await owner.client.from("tickets").select("id").is("category_slug", null);
+      check(`${owner.email} sees no unassigned ticket`, !unassigned.error && unassigned.data.length === 0);
+    }
+
+    // What record_classification guarantees, on its own fixtures
+    const d = await unclassifiedFixture("D");
+    const first = await service.rpc("record_classification", recording(d, "classified"));
+    let ticketD = await serviceTicket(d);
+    const { data: systemEvents } = await service
+      .from("ticket_events")
+      .select("to_value, actor_id")
+      .eq("ticket_id", d)
+      .eq("event_type", "category_changed");
+    check(
+      "a classified result assigns Marc and logs one system event",
+      first.data === "classified" &&
+        ticketD.owner_id === ids.marc &&
+        systemEvents?.length === 1 &&
+        systemEvents[0].actor_id === null,
+      `owner ${ticketD.owner_id}, events ${JSON.stringify(systemEvents)}`,
+    );
+    const again = await service.rpc("record_classification", { ...recording(d, "classified"), p_model_category: "bookings" });
+    ticketD = await serviceTicket(d);
+    check(
+      "recording twice changes nothing",
+      again.data === null && ticketD.category_slug === "billing" && ticketD.model_category_slug === "billing",
+      `returned ${again.data}, category ${ticketD.category_slug}`,
+    );
+    const e = await unclassifiedFixture("E");
+    await service.from("tickets").update({ category_slug: "bookings" }).eq("id", e);
+    await service.rpc("record_classification", recording(e, "classified"));
+    const ticketE = await serviceTicket(e);
+    check(
+      "a category set by the admin is kept",
+      ticketE.category_slug === "bookings" && ticketE.model_category_slug === "billing",
+      `category ${ticketE.category_slug}`,
+    );
+    const noModel = await service.from("tickets").update({ classification_state: "low_confidence" }).eq("id", b);
+    check("low_confidence requires the model fields", noModel.error?.code === "23514", noModel.error?.message ?? "accepted");
+
+    // Only the service role can record a classification
+    for (const [who, client] of [["an owner", marc], ["the admin", admin]] as const) {
+      const call = await client.rpc("record_classification", recording(b, "classified"));
+      check(`${who} cannot call record_classification`, call.error?.code === "42501", call.error?.message ?? "no error");
+    }
 
     // Owner moves own ticket (scenario 7, AC-5)
     const moved = await marc.from("tickets").update({ status: "in_progress" }).eq("id", a).select("status");
@@ -309,6 +422,7 @@ async function main(): Promise<void> {
       admin.auth.signOut({ scope: "local" }),
       marc.auth.signOut({ scope: "local" }),
       irene.auth.signOut({ scope: "local" }),
+      ...owners.map((owner) => owner.client.auth.signOut({ scope: "local" })),
     ]);
   }
 

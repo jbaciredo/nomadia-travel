@@ -12,16 +12,21 @@
     "db:types": "supabase gen types --lang=typescript --remote --schema public > lib/database.types.ts",
     "seed:users": "tsx --env-file=.env.local scripts/seed-users.ts",
     "check:rls": "tsx --env-file=.env.local scripts/check-rls.ts",
+    "import:emails": "tsx --conditions=react-server --env-file=.env.local scripts/import-emails.ts",
+    "check:import": "tsx --env-file=.env.local scripts/check-import.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.120",
     "@supabase/ssr": "0.12.7",
     "@supabase/supabase-js": "2.120.0",
+    "ai": "7.1.5",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "server-only": "0.0.1"
+    "server-only": "0.0.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

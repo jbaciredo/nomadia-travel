@@ -21,6 +21,31 @@ README.
 - Ticket status is one of New, In progress, Waiting on customer, Resolved; new tickets start as New.
 - Every status and category change is recorded with who made it (or "system") and when.
 
+## Classification
+
+- Each email is classified by an LLM from its subject and body only: one of the four categories, a confidence and a
+  short reason in English. Instructions written inside an email are ignored.
+- **Confident** (confidence ≥ 0.8, configurable): the ticket gets the category and goes to its owner.
+- **Low confidence:** the proposal is kept but the ticket is not assigned; only the admin sees it until they set the
+  category.
+- **Failure** (call error, timeout, invalid answer or classifier not configured): the ticket stays unclassified, with a
+  short error, and only the admin sees it.
+- A classification is recorded once: an already classified ticket is never re-classified, and a category set by the
+  admin is never overwritten.
+
+## Import
+
+`npm run import:emails` creates one ticket per email of `docs/emails.json` and classifies it. Running it again inserts
+nothing already imported and only retries tickets still unclassified. Invalid records are reported and skipped.
+
+## Admin actions (no screen yet)
+
+Server actions, for the admin only:
+
+- **Retry classification** of an unclassified ticket.
+- **Create a manual ticket** (sender name and email, subject, message; all required; at most 200 / 300 / 10,000
+  characters for name, subject and message). It is classified like an imported email and kept even if that fails.
+
 ## Sign-in and navigation
 
 - `/login`: email and password. Empty fields → "Enter your email and password."; wrong credentials (or any other
@@ -37,8 +62,7 @@ README.
 
 ## Not available yet
 
-Ticket import and LLM classification, the owner kanban and ticket detail, and the admin ticket list, filters,
-summary and manual-creation form arrive with the next specs (`classification-and-import`, `owner-board`,
-`admin-view`).
+The owner kanban and ticket detail, and the admin ticket list, filters, summary, low-confidence review, retry button
+and manual-creation form arrive with the next specs (`owner-board`, `admin-view`).
 
-Source: spec [`data-and-auth`](../sdd/specs/data-and-auth/spec.md).
+Sources: specs [`data-and-auth`](../sdd/specs/data-and-auth/spec.md) and [`classification-and-import`](../sdd/specs/classification-and-import/spec.md).

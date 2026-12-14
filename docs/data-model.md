@@ -3,8 +3,9 @@
 The schema lives in Supabase Postgres and is defined only by the SQL migrations in `supabase/migrations/`
 (apply with `npm run db:push`). Generated TypeScript types: `lib/database.types.ts` (`npm run db:types`).
 
-Introduced by spec [`data-and-auth`](../sdd/specs/data-and-auth/spec.md); access model decided in
-[ADR-20261214005013](../sdd/adr/ADR-20261214005013-data-and-auth.md).
+Introduced by spec [`data-and-auth`](../sdd/specs/data-and-auth/spec.md), extended by [`classification-and-import`](../sdd/specs/classification-and-import/spec.md). Access model
+decided in [ADR-20261214005013](../sdd/adr/ADR-20261214005013-data-and-auth.md), classification outcomes in
+[ADR-20261214025040](../sdd/adr/ADR-20261214025040-classification-and-import.md).
 
 ## Enums
 
@@ -13,7 +14,7 @@ Introduced by spec [`data-and-auth`](../sdd/specs/data-and-auth/spec.md); access
 | `app_role` | `admin`, `owner` |
 | `ticket_status` | `new`, `in_progress`, `waiting_customer`, `resolved` |
 | `ticket_source` | `email`, `manual` |
-| `classification_state` | `unclassified`, `classified` |
+| `classification_state` | `unclassified`, `classified`, `low_confidence` |
 | `ticket_event_type` | `status_changed`, `category_changed` |
 
 ## Tables
@@ -53,7 +54,7 @@ The original email, its classification and its workflow status.
 | `source` | `ticket_source` | `email` (pool import) or `manual` (admin form) |
 | `from_name`, `from_email`, `subject`, `body` | `text` | the original email, unchanged |
 | `received_at` | `timestamptz` | |
-| `category_slug` | `text` | → `categories.slug`; the effective category (null while unclassified) |
+| `category_slug` | `text` | → `categories.slug`; the effective category (null while unclassified, and on low confidence until the admin sets it) |
 | `owner_id` | `uuid` | → `profiles.id`; **derived** from the category by trigger, never written by code |
 | `status` | `ticket_status` | default `new` |
 | `model_category_slug` | `text` | category proposed by the model; kept when the admin corrects `category_slug` |
@@ -63,7 +64,18 @@ The original email, its classification and its workflow status.
 | `classification_error` | `text` | last classifier failure |
 | `classified_at`, `created_at`, `updated_at` | `timestamptz` | `updated_at` maintained by trigger |
 
-Constraint `tickets_classified_has_model`: a `classified` ticket has model category, confidence and reason.
+Constraint `tickets_classified_has_model`: a `classified` or `low_confidence` ticket has model category, confidence
+and reason.
+
+`classification_state` records the model's outcome: a `low_confidence` ticket keeps that state after the admin sets
+its category ("pending review" = `low_confidence` with no category).
+
+### Function `record_classification`
+`record_classification(p_ticket_id, p_state, p_model_category, p_confidence, p_reason)`, executable by the service role
+only. On a ticket that is still `unclassified` it stores the model fields, state and `classified_at`, clears
+`classification_error` and, when `p_state = 'classified'`, sets `category_slug` unless one is already set. Returns the
+new state, or null when nothing was updated. `p_state` other than `classified` / `low_confidence` raises `22023`.
+Failures are a conditional update of `classification_error` on unclassified tickets.
 
 Triggers:
 - `tickets_assign_owner` (before insert / update of `category_slug` or `owner_id`) — `owner_id` := the category's
