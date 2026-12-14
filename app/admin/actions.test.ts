@@ -1,3 +1,4 @@
+import { refresh } from "next/cache";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createManualTicket, retryClassification, type ManualTicketState } from "@/app/admin/actions";
@@ -5,6 +6,7 @@ import { classifyTicketById } from "@/lib/classification/service";
 import { getCurrentProfile, type CurrentProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ getCurrentProfile: vi.fn() }));
 vi.mock("@/lib/classification/service", () => ({ classifyTicketById: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -27,9 +29,17 @@ const form = (values: Record<string, string>) => {
 };
 
 const insert = vi.fn();
-function sessionClient(result: { data: unknown; error: unknown }) {
+const readCategory = vi.fn();
+function sessionClient(
+  result: { data: unknown; error: unknown },
+  category: { data: unknown; error: unknown } = { data: { category_slug: "billing" }, error: null },
+) {
   insert.mockReturnValue({ select: () => ({ single: async () => result }) });
-  vi.mocked(createClient).mockResolvedValue({ from: () => ({ insert }) } as unknown as Awaited<
+  readCategory.mockResolvedValue(category);
+  const select = (columns: string) => ({
+    eq: (column: string, value: string) => ({ maybeSingle: () => readCategory(columns, column, value) }),
+  });
+  vi.mocked(createClient).mockResolvedValue({ from: () => ({ insert, select }) } as unknown as Awaited<
     ReturnType<typeof createClient>
   >);
 }
@@ -60,15 +70,41 @@ describe.each([
     });
     expect(createClient).not.toHaveBeenCalled();
     expect(classifyTicketById).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 
 describe("retryClassification", () => {
-  it.each(["classified", "low_confidence", "unclassified"] as const)("returns the %s state", async (state) => {
+  it("returns the category the ticket was routed to and refreshes", async () => {
+    vi.mocked(classifyTicketById).mockResolvedValue("classified");
+
+    await expect(retryClassification(TICKET_ID)).resolves.toEqual({
+      ok: true,
+      state: "classified",
+      categorySlug: "billing",
+    });
+    expect(classifyTicketById).toHaveBeenCalledWith(TICKET_ID);
+    expect(readCategory).toHaveBeenCalledWith("category_slug", "id", TICKET_ID);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["low_confidence", "unclassified"] as const)("returns the %s state without a category", async (state) => {
     vi.mocked(classifyTicketById).mockResolvedValue(state);
 
-    await expect(retryClassification(TICKET_ID)).resolves.toEqual({ ok: true, state });
-    expect(classifyTicketById).toHaveBeenCalledWith(TICKET_ID);
+    await expect(retryClassification(TICKET_ID)).resolves.toEqual({ ok: true, state, categorySlug: null });
+    expect(readCategory).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("still succeeds when the category cannot be read", async () => {
+    sessionClient({ data: null, error: null }, { data: null, error: { message: "timeout" } });
+    vi.mocked(classifyTicketById).mockResolvedValue("classified");
+
+    await expect(retryClassification(TICKET_ID)).resolves.toEqual({
+      ok: true,
+      state: "classified",
+      categorySlug: null,
+    });
   });
 
   it("says when the ticket is already classified", async () => {
@@ -78,11 +114,14 @@ describe("retryClassification", () => {
       ok: false,
       error: "This ticket is already classified.",
     });
+    // The page is stale: it still offers the retry.
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("rejects an id that is not a UUID", async () => {
     await expect(retryClassification("1 or 1=1")).resolves.toEqual({ ok: false, error: "Invalid ticket id." });
     expect(classifyTicketById).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -93,6 +132,7 @@ describe("retryClassification", () => {
 
     await expect(retryClassification(TICKET_ID)).resolves.toEqual({ ok: false, error: shown });
     expect(console.error).toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -106,7 +146,10 @@ describe("createManualTicket", () => {
       status: "created",
       ticketId: TICKET_ID,
       classification: "classified",
+      categorySlug: "billing",
     });
+    expect(readCategory).toHaveBeenCalledWith("category_slug", "id", TICKET_ID);
+    expect(refresh).toHaveBeenCalledTimes(1);
     expect(insert).toHaveBeenCalledWith({
       source: "manual",
       from_name: fields.fromName,
@@ -128,6 +171,7 @@ describe("createManualTicket", () => {
     });
     expect(insert).not.toHaveBeenCalled();
     expect(classifyTicketById).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it("keeps the ticket as unclassified when the classification throws", async () => {
@@ -137,7 +181,10 @@ describe("createManualTicket", () => {
       status: "created",
       ticketId: TICKET_ID,
       classification: "unclassified",
+      categorySlug: null,
     });
+    // The ticket exists, so the list has to show it.
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it("returns a generic message when the insert fails", async () => {
@@ -146,7 +193,9 @@ describe("createManualTicket", () => {
     await expect(createManualTicket(idle, form(fields))).resolves.toEqual({
       status: "error",
       error: "The ticket could not be created.",
+      values: fields,
     });
     expect(classifyTicketById).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

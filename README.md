@@ -5,8 +5,8 @@ and lets owners work them on a kanban board, with an admin view. Built for the F
 
 Stack: Next.js (TypeScript strict) · Supabase (Postgres + Auth) · Vercel AI SDK (Anthropic) · Vercel · Vitest.
 
-> Work in progress: classification, import and the owner board are done; the admin view and the deployment will be
-> documented here as their specs land.
+> Work in progress: classification, import, the owner board and the admin view are done; the deployment will be
+> documented here when its spec lands.
 
 ## Demo credentials
 
@@ -123,11 +123,30 @@ a hosted Supabase project.
 - **Drag and drop:** `@dnd-kit/core`, for its keyboard and touch support (native HTML drag and drop has neither). Its
   stable line was preferred over the pre-1.0 `@dnd-kit/react`.
 
+## Admin view
+
+`/admin` ("All tickets"), for the admin only.
+
+- **List:** every ticket, newest first, with its category (or "Pending review" / "Unclassified"), owner, status and
+  model confidence. When the admin changed the category, it also shows what the model had said.
+- **Filters:** status, category and owner, combined with AND. They live in the URL
+  (`/admin?status=in_progress&category=billing&owner=none`), so a filtered view survives a reload and can be shared;
+  unknown values are ignored.
+- **Summary:** tickets per owner and status, with an "Unassigned" row. It always counts every ticket, whatever the
+  filters say.
+- **Unclassified panel:** the tickets the classifier failed on, one at a time, each with its error and a
+  "Retry classification" button. Low-confidence tickets are not here: they appear in the list as "Pending review".
+- **New ticket:** a dialog that creates a manual ticket, classified and routed like an imported email.
+- **Category correction:** on the ticket page, the admin picks another category (or the first one of a pending-review
+  ticket). The database moves the ticket to the new owner and records the change; the model's proposal is kept.
+
+The list loads every ticket and filters it on the server in memory, with no pagination or search: enough for a dataset
+of about fifty tickets.
+
 ## Classification
 
 One model call per email, made only on the server, through the Vercel AI SDK with the Anthropic provider. The same
-code serves the import script and the admin's retry and manual-ticket server actions (their buttons and form arrive
-with the admin view). Because the script runs outside Next.js, it starts `tsx` with `--conditions=react-server`, the
+code serves the import script and the admin's retry and manual-ticket server actions. Because the script runs outside Next.js, it starts `tsx` with `--conditions=react-server`, the
 export condition under which the `server-only` guard resolves to an empty module.
 
 ### Model

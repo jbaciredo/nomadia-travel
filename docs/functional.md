@@ -38,13 +38,25 @@ README.
 `npm run import:emails` creates one ticket per email of `docs/emails.json` and classifies it. Running it again inserts
 nothing already imported and only retries tickets still unclassified. Invalid records are reported and skipped.
 
-## Admin actions (no screen yet)
+## Admin view
 
-Server actions, for the admin only:
+`/admin` ("All tickets"), for the admin only.
 
-- **Retry classification** of an unclassified ticket.
-- **Create a manual ticket** (sender name and email, subject, message; all required; at most 200 / 300 / 10,000
-  characters for name, subject and message). It is classified like an imported email and kept even if that fails.
+- **List:** every ticket, newest received first: subject (opens the ticket) and sender name, received date, category
+  (or "Pending review" for low confidence, or "Unclassified"), owner or "Unassigned", status and model confidence. A
+  corrected category also says what the model had proposed.
+- **Filters:** status, category (including "No category") and owner (including "Unassigned"), combined with AND and
+  kept in the URL, so a filtered view survives a reload and can be shared. Unknown values are ignored. When nothing
+  matches, a link clears the filters.
+- **Summary:** tickets per owner and status, with an "Unassigned" row and totals. It counts every ticket, whatever the
+  filters say.
+- **Unclassified panel:** the tickets the classifier failed on and that have no category, one at a time with arrows,
+  each with its error and "Retry classification". The outcome is shown under the card. Low-confidence tickets are not
+  in it: they are routed by setting their category on the ticket page. The panel is hidden when there is nothing to
+  show.
+- **New ticket:** a dialog for a manual ticket (sender name and email, subject, message; all required; at most 200 /
+  300 / 10,000 characters for name, subject and message). It is classified and routed like an imported email, and kept
+  even if classification fails; the dialog says where it went and links to it.
 
 ## Owner board
 
@@ -65,6 +77,9 @@ and email, received date and external id.
 - The original email as received; its text is never interpreted as HTML.
 - The classification as a "routing slip": category, owner, model confidence, reason and model suggestion; or "Pending
   review — not assigned" for low confidence; or "Unclassified" with the stored error.
+- For the admin only, a category selector. Saving a different category moves the ticket to that category's owner and
+  records the change; the model's proposal is kept and the status does not change. A category cannot be cleared. On a
+  pending-review ticket the model's suggestion is pointed out.
 - A status control, with the same saving and error messages as the board. When the ticket is no longer assigned, the
   page stays and offers a way back.
 - The history of changes, newest first, with who made each one and when.
@@ -86,9 +101,5 @@ Dates are shown in Europe/Madrid. Other people's changes appear on reload (no re
   `/login`.
 - The login page explains how tickets are routed to the four categories (without naming owners).
 
-## Not available yet
-
-The admin ticket list, filters, summary, low-confidence review, category correction, retry button and
-manual-creation form arrive with the next spec (`admin-view`); until then `/admin` is empty.
-
-Sources: specs [`data-and-auth`](../sdd/specs/data-and-auth/spec.md), [`classification-and-import`](../sdd/specs/classification-and-import/spec.md) and [`owner-board`](../sdd/specs/owner-board/spec.md).
+Sources: specs [`data-and-auth`](../sdd/specs/data-and-auth/spec.md), [`classification-and-import`](../sdd/specs/classification-and-import/spec.md), [`owner-board`](../sdd/specs/owner-board/spec.md)
+and [`admin-view`](../sdd/specs/admin-view/spec.md).

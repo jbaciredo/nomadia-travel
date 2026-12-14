@@ -53,6 +53,21 @@ Decision: [ADR-20261214095844](../sdd/adr/ADR-20261214095844-owner-board.md).
 - **Drag and drop:** `@dnd-kit/core` with mouse, touch and keyboard sensors and one droppable per column.
 - `/tickets/[id]` is shared by owners and the admin; what a user can read is what RLS returns.
 
+## Admin view
+
+Builds on the decisions above; no ADR of its own.
+
+- **Load once, filter in memory:** `loadAdminData` reads every ticket, the categories and the profiles with the admin's
+  session. Row view, summary, filtering and URL building are pure functions in `lib/tickets/`; the summary uses every
+  row and the list the filtered ones.
+- **Filters live in the URL:** the page parses `searchParams` against the categories and owners it loaded, so raw
+  values never reach a query. The client only navigates.
+- **Writes:** `updateTicketCategory` (`app/tickets/actions.ts`) runs with the admin's session and checks the role, the
+  id and that the category exists; the triggers move the owner and log the event. Retry and manual creation
+  (`app/admin/actions.ts`) call the classification service, then `refresh()`.
+- The unclassified panel is always rendered and hides itself, so a retry's outcome survives the refresh that empties
+  it.
+
 ## Request flow
 
 1. `proxy.ts` runs on every page request: `lib/supabase/proxy.ts` refreshes the session cookies (`getClaims`) and
@@ -82,9 +97,9 @@ Decision: [ADR-20261214095844](../sdd/adr/ADR-20261214095844-owner-board.md).
 | `lib/classification/` | schema, prompt, model call, outcome, persistence, orchestration, service |
 | `lib/import/`, `scripts/import-emails.ts` | file validation, import plan and runner (`npm run import:emails`) |
 | `scripts/check-import.ts` | read-only check of the imported data (`npm run check:import`) |
-| `lib/tickets/` | manual-ticket validation; board, routing slip, history, dates and loaders |
-| `app/admin/actions.ts`, `app/tickets/actions.ts` | admin retry and create; status change |
-| `components/board/`, `components/ticket/`, `components/tickets/` | kanban, ticket page pieces, status hook |
+| `lib/tickets/` | manual-ticket validation; board, admin rows and filters, routing slip, history, dates and loaders |
+| `app/admin/actions.ts`, `app/tickets/actions.ts` | admin retry and create; status and category change |
+| `components/admin/`, `components/board/`, `components/ticket/`, `components/tickets/` | admin view, kanban, ticket page pieces, status hook |
 | `lib/auth.ts`, `lib/proxy-redirect.ts` | profile loading, role gating, login gate rules |
 | `app/login/`, `app/admin/`, `app/board/`, `app/tickets/`, `components/app-header.tsx` | UI |
 | `app/auth/sign-out/route.ts` | ends the local session (target for sessions without a profile) |
@@ -93,7 +108,7 @@ Decision: [ADR-20261214095844](../sdd/adr/ADR-20261214095844-owner-board.md).
 
 - **Unit / component (`npm test`)**: pure logic and mocked I/O — seed plan, proxy decision and cookies, auth helpers,
   sign-in / sign-out actions, login form, env guards, classification (mock model), import and admin actions, board,
-  ticket page and status action. No
+  ticket page, status and category actions, admin tables, filters, panel and dialog. No
   network, Supabase, model or `.env.local` needed. Developed
   test-first; tests sit next to their code as `*.test.ts(x)`.
 - **Integration (`npm run check:rls`)**: signs in as each demo user against the linked project and checks
@@ -101,4 +116,5 @@ Decision: [ADR-20261214095844](../sdd/adr/ADR-20261214095844-owner-board.md).
   temporary `CHECK-*` tickets. `npm run check:import` checks the imported emails.
 - Database rules are not unit-tested against mocks.
 
-Sources: specs [`data-and-auth`](../sdd/specs/data-and-auth/spec.md), [`classification-and-import`](../sdd/specs/classification-and-import/spec.md) and [`owner-board`](../sdd/specs/owner-board/spec.md).
+Sources: specs [`data-and-auth`](../sdd/specs/data-and-auth/spec.md), [`classification-and-import`](../sdd/specs/classification-and-import/spec.md), [`owner-board`](../sdd/specs/owner-board/spec.md)
+and [`admin-view`](../sdd/specs/admin-view/spec.md).

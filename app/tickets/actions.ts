@@ -34,3 +34,44 @@ export async function updateTicketStatus(ticketId: string, status: string): Prom
   }
   return { ok: true };
 }
+
+export type CategoryResult = { ok: true } | { ok: false; error: string };
+
+const CATEGORY_NOT_SAVED: CategoryResult = { ok: false, error: "The category could not be saved." };
+
+/**
+ * The admin's correction of a ticket's category. It runs with the admin's session: the database moves the ticket to
+ * the new owner, records the change and keeps the model's proposal.
+ */
+export async function updateTicketCategory(ticketId: string, categorySlug: string): Promise<CategoryResult> {
+  if ((await getCurrentProfile())?.role !== "admin") return { ok: false, error: "Only the admin can do this." };
+  if (!z.uuid().safeParse(ticketId).success || !z.string().min(1).max(64).safeParse(categorySlug).success) {
+    return { ok: false, error: "Invalid request." };
+  }
+
+  const supabase = await createClient();
+  const [category, current] = await Promise.all([
+    supabase.from("categories").select("slug").eq("slug", categorySlug).maybeSingle(),
+    supabase.from("tickets").select("category_slug").eq("id", ticketId).maybeSingle(),
+  ]);
+  if (category.error || current.error) {
+    console.error("Category update failed:", (category.error ?? current.error)?.code);
+    return CATEGORY_NOT_SAVED;
+  }
+  if (!category.data) return { ok: false, error: "Invalid request." };
+  if (!current.data) return { ok: false, error: "Ticket not found." };
+  if (current.data.category_slug === categorySlug) return { ok: true };
+
+  const { data, error } = await supabase
+    .from("tickets")
+    .update({ category_slug: categorySlug })
+    .eq("id", ticketId)
+    .select("id");
+  refresh();
+
+  if (error || data.length === 0) {
+    console.error("Category update failed:", error?.code);
+    return CATEGORY_NOT_SAVED;
+  }
+  return { ok: true };
+}

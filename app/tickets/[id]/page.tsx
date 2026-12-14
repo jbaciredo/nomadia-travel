@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
+import { CategoryControl } from "@/components/ticket/category-control";
 import { EmailLetter } from "@/components/ticket/email-letter";
 import { RoutingSlip } from "@/components/ticket/routing-slip";
 import { StatusControl } from "@/components/ticket/status-control";
@@ -30,7 +31,7 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
   const detail = await getDetail(id);
   if (!detail) notFound();
 
-  const { ticket, slip, timeline } = detail;
+  const { ticket, slip, timeline, categories } = detail;
   const back = backLink(profile.role);
 
   return (
@@ -45,6 +46,14 @@ export default async function TicketPage({ params }: PageProps<"/tickets/[id]">)
         <EmailLetter ticket={ticket} />
         <aside className="flex max-w-full min-w-0 flex-[1_1_360px] flex-col gap-6 lg:max-w-[440px]">
           <RoutingSlip view={slip} />
+          {profile.role === "admin" && (
+            <CategoryControl
+              ticketId={ticket.id}
+              current={slip.kind === "routed" ? slip.categorySlug : null}
+              categories={categories}
+              suggestedSlug={slip.kind === "pending_review" ? slip.suggestedSlug : null}
+            />
+          )}
           <StatusControl ticketId={ticket.id} status={ticket.status} />
           <TicketHistory entries={timeline} />
         </aside>

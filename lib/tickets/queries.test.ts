@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { loadBoard, loadTicketDetail } from "@/lib/tickets/queries";
+import { loadAdminData, loadBoard, loadTicketDetail } from "@/lib/tickets/queries";
 
 type Result = { data: unknown; error: { message: string } | null };
 type Call = [table: string, method: string, ...args: unknown[]];
@@ -162,6 +162,15 @@ describe("loadTicketDetail", () => {
     expect(calls).toContainEqual(["ticket_events", "eq", "ticket_id", id]);
   });
 
+  it("returns the categories for the selector in their order", async () => {
+    const { client, calls } = fakeClient({ tickets: ok(row), ...related });
+
+    const detail = await loadTicketDetail(client, id);
+
+    expect(detail?.categories).toEqual([{ slug: "billing", name: "Billing and payments" }]);
+    expect(calls).toContainEqual(["categories", "order", "sort_order"]);
+  });
+
   it.each(["tickets", "ticket_events", "categories", "profiles"])(
     "throws a generic error when the %s query fails",
     async (table) => {
@@ -170,4 +179,85 @@ describe("loadTicketDetail", () => {
       await expect(loadTicketDetail(client, id)).rejects.toThrow(/^Could not load the ticket$/);
     },
   );
+});
+
+describe("loadAdminData", () => {
+  const ticket = {
+    id: "t1",
+    external_id: "MAIL-002",
+    subject: "Cancellation fee",
+    from_name: "Test Sender",
+    received_at: "2026-02-06T10:58:00+00:00",
+    status: "new",
+    category_slug: "billing",
+    owner_id: "owner-1",
+    model_category_slug: "billing",
+    model_confidence: 0.81,
+    classification_state: "classified",
+    classification_error: null,
+  };
+  const results = {
+    tickets: ok([ticket]),
+    categories: ok([
+      { slug: "bookings", name: "Bookings and changes", owner_id: "owner-2" },
+      { slug: "billing", name: "Billing and payments", owner_id: "owner-1" },
+      { slug: "tech_support", name: "Access and tech support", owner_id: "owner-2" },
+    ]),
+    profiles: ok([
+      { id: "admin-1", full_name: "Test Admin", role: "admin" },
+      { id: "owner-1", full_name: "Test Billing", role: "owner" },
+      { id: "owner-4", full_name: "Zoe Idle", role: "owner" },
+      { id: "owner-2", full_name: "Test Bookings", role: "owner" },
+      { id: "owner-3", full_name: "Ana Idle", role: "owner" },
+    ]),
+  };
+
+  it("returns the rows, the categories with their owner and the owners in category order", async () => {
+    const { client } = fakeClient(results);
+
+    const data = await loadAdminData(client);
+
+    expect(data.rows).toHaveLength(1);
+    expect(data.rows[0]).toMatchObject({
+      id: "t1",
+      category: { kind: "routed", name: "Billing and payments" },
+      ownerName: "Test Billing",
+    });
+    expect(data.categories).toEqual([
+      { slug: "bookings", name: "Bookings and changes", ownerId: "owner-2", ownerName: "Test Bookings" },
+      { slug: "billing", name: "Billing and payments", ownerId: "owner-1", ownerName: "Test Billing" },
+      { slug: "tech_support", name: "Access and tech support", ownerId: "owner-2", ownerName: "Test Bookings" },
+    ]);
+    expect(data.owners).toEqual([
+      { id: "owner-2", name: "Test Bookings", categorySlug: "bookings" },
+      { id: "owner-1", name: "Test Billing", categorySlug: "billing" },
+      { id: "owner-3", name: "Ana Idle", categorySlug: null },
+      { id: "owner-4", name: "Zoe Idle", categorySlug: null },
+    ]);
+  });
+
+  it("reads every ticket newest first, without an owner filter or the email body", async () => {
+    const { client, calls } = fakeClient({});
+
+    await loadAdminData(client);
+
+    expect(calls).toContainEqual([
+      "tickets",
+      "select",
+      "id, external_id, subject, from_name, received_at, status, category_slug, owner_id, model_category_slug, " +
+        "model_confidence, classification_state, classification_error",
+    ]);
+    expect(calls.filter(([table, method]) => table === "tickets" && method === "order")).toEqual([
+      ["tickets", "order", "received_at", { ascending: false }],
+      ["tickets", "order", "id"],
+    ]);
+    expect(calls).toContainEqual(["categories", "order", "sort_order"]);
+    expect(calls.some(([, method]) => method === "eq")).toBe(false);
+  });
+
+  it.each(["tickets", "categories", "profiles"])("throws a generic error when the %s query fails", async (table) => {
+    const { client } = fakeClient({ ...results, [table]: failure });
+
+    await expect(loadAdminData(client)).rejects.toThrow(/^Could not load the tickets$/);
+  });
 });
