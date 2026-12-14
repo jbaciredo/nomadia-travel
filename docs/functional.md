@@ -46,6 +46,32 @@ Server actions, for the admin only:
 - **Create a manual ticket** (sender name and email, subject, message; all required; at most 200 / 300 / 10,000
   characters for name, subject and message). It is classified like an imported email and kept even if that fails.
 
+## Owner board
+
+`/board` shows the signed-in owner's tickets in four columns (New, In progress, Waiting on customer, Resolved), each
+with its count, newest received first, under the name of the owner's category. A card shows the subject, sender name
+and email, received date and external id.
+
+- A card is moved to another column by dragging it: mouse, touch (press and hold) or keyboard (Space to pick up,
+  arrows to move, Space or Enter to drop, Escape or Tab to cancel). Clicking it, or pressing Enter, opens the ticket.
+- Any status can change to any other. The move shows at once and is saved; if saving fails the card goes back and a
+  message says why ("The status could not be saved." / "This ticket is no longer assigned to you."), and the board
+  reloads.
+
+## Ticket page
+
+`/tickets/[id]`, for owners (their own tickets) and the admin (any ticket):
+
+- The original email as received; its text is never interpreted as HTML.
+- The classification as a "routing slip": category, owner, model confidence, reason and model suggestion; or "Pending
+  review — not assigned" for low confidence; or "Unclassified" with the stored error.
+- A status control, with the same saving and error messages as the board. When the ticket is no longer assigned, the
+  page stays and offers a way back.
+- The history of changes, newest first, with who made each one and when.
+- A missing ticket, a malformed id and a ticket the user cannot read all show the same "Ticket not found" page.
+
+Dates are shown in Europe/Madrid. Other people's changes appear on reload (no real-time updates).
+
 ## Sign-in and navigation
 
 - `/login`: email and password. Empty fields → "Enter your email and password."; wrong credentials (or any other
@@ -62,7 +88,7 @@ Server actions, for the admin only:
 
 ## Not available yet
 
-The owner kanban and ticket detail, and the admin ticket list, filters, summary, low-confidence review, retry button
-and manual-creation form arrive with the next specs (`owner-board`, `admin-view`).
+The admin ticket list, filters, summary, low-confidence review, category correction, retry button and
+manual-creation form arrive with the next spec (`admin-view`); until then `/admin` is empty.
 
-Sources: specs [`data-and-auth`](../sdd/specs/data-and-auth/spec.md) and [`classification-and-import`](../sdd/specs/classification-and-import/spec.md).
+Sources: specs [`data-and-auth`](../sdd/specs/data-and-auth/spec.md), [`classification-and-import`](../sdd/specs/classification-and-import/spec.md) and [`owner-board`](../sdd/specs/owner-board/spec.md).

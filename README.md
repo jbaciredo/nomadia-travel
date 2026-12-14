@@ -5,7 +5,7 @@ and lets owners work them on a kanban board, with an admin view. Built for the F
 
 Stack: Next.js (TypeScript strict) · Supabase (Postgres + Auth) · Vercel AI SDK (Anthropic) · Vercel · Vitest.
 
-> Work in progress: classification and import are done; the owner board, the admin view and the deployment will be
+> Work in progress: classification, import and the owner board are done; the admin view and the deployment will be
 > documented here as their specs land.
 
 ## Demo credentials
@@ -108,6 +108,20 @@ a hosted Supabase project.
 - Row-level security is the source of truth for access: owners see and move only their own tickets, the admin sees
   everything and can correct categories. The service-role key is used only by server-side system code and scripts.
   See `sdd/adr/` for the decision record.
+
+## Owner board and ticket page
+
+- **Board** (`/board`): the signed-in owner's tickets in four columns (New, In progress, Waiting on customer,
+  Resolved), newest first. Cards are moved by dragging with the mouse or by touch (press and hold), or with the
+  keyboard (Space to pick up, arrows to move, Space or Enter to drop, Escape or Tab to cancel; Enter on a card opens
+  the ticket). The move shows at once and is saved; if saving fails, the card goes back and a message says why.
+- **Ticket** (`/tickets/[id]`, owners and admin): the original email, the classification as a routing slip (category,
+  owner, confidence, reason, model suggestion), a status control and the history of changes. A ticket the user cannot
+  read looks the same as one that does not exist.
+- **One write path:** board and ticket page save through the same server action, with the user's session, so
+  row-level security decides what is allowed.
+- **Drag and drop:** `@dnd-kit/core`, for its keyboard and touch support (native HTML drag and drop has neither). Its
+  stable line was preferred over the pre-1.0 `@dnd-kit/react`.
 
 ## Classification
 
