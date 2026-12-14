@@ -1,0 +1,10 @@
+{
+  "password": "nomadia-demo-2026",
+  "users": [
+    { "email": "admin@nomadia.example", "fullName": "Nomadia Admin", "role": "admin", "categorySlug": null },
+    { "email": "lucia.ferrer@nomadia.example", "fullName": "Lucía Ferrer", "role": "owner", "categorySlug": "bookings" },
+    { "email": "marc.oliver@nomadia.example", "fullName": "Marc Oliver", "role": "owner", "categorySlug": "billing" },
+    { "email": "irene.salas@nomadia.example", "fullName": "Irene Salas", "role": "owner", "categorySlug": "on_site_incidents" },
+    { "email": "dani.pons@nomadia.example", "fullName": "Dani Pons", "role": "owner", "categorySlug": "tech_support" }
+  ]
+}
